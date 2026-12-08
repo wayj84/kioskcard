@@ -8,7 +8,13 @@ A dashboard button that hides the top bar and sidebar on the device you tap it o
 2. HACS → three-dot menu → **Custom repositories** → paste the repo URL, type **Dashboard**.
 3. Install **Kiosk Toggle Card**, then refresh your browser.
 
-## Use
+## Corner button (no card needed)
+
+Once installed, every dashboard view gets a tiny round button in the bottom-right corner. It's invisible until you hover the mouse over it (on touch screens it shows very faintly). Click it to hide the top bar and sidebar; click again to bring them back.
+
+To turn the corner button off on a device, run `kioskToggle.floating(false)` in the browser console (`kioskToggle.floating(true)` brings it back).
+
+## Use as a card
 
 ```yaml
 type: custom:kiosk-toggle-card
