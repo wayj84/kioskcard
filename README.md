@@ -26,10 +26,12 @@ Tap the card to hide the bars, tap again to restore. The state stays per browser
 Tap the card again. If the card isn't on the current view, open the browser's dev console and run:
 
 ```js
-localStorage.removeItem("kiosk-toggle:enabled"); location.reload();
+kioskToggle.off()
 ```
+
+`kioskToggle.debug()` prints what the card can find on the page, which helps when a Home Assistant update breaks something.
 
 ## Notes
 
-- Sidebar hiding uses Home Assistant's own "always hidden" sidebar setting, and your previous setting comes back when you turn it off.
-- Header hiding injects CSS into the dashboard, so a future Home Assistant frontend update could break that part.
+- Both the top bar and sidebar are hidden with CSS only; Home Assistant's own settings are never changed.
+- Because it relies on the frontend's internal layout, a future Home Assistant update could break it.

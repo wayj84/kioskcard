@@ -2,21 +2,38 @@
  * Kiosk Toggle Card for Home Assistant
  * A button that hides/shows the top bar and sidebar on THIS device only.
  * State is kept in the browser's localStorage, so every device is independent.
+ *
+ * v1.0.1: the sidebar is now hidden with CSS only. The card no longer changes
+ * Home Assistant's own "Always hide the sidebar" setting.
  */
 
-const VERSION = "1.0.0";
+const VERSION = "1.0.1";
 const KEY_ENABLED = "kiosk-toggle:enabled";
 const KEY_OPTIONS = "kiosk-toggle:options";
-const KEY_PREV_DOCK = "kiosk-toggle:prevDock";
+const KEY_PREV_DOCK = "kiosk-toggle:prevDock"; // left over from v1.0.0
 const STYLE_ID = "kiosk-toggle-style";
 
+// Injected into hui-root's shadow root (the dashboard's top bar lives here).
 const HEADER_CSS = `
-  .header, .toolbar { display: none !important; }
+  .header, .toolbar, app-header, app-toolbar, ha-top-app-bar, ha-top-app-bar-fixed {
+    display: none !important;
+  }
   :host { --header-height: 0px !important; }
-  #view {
+  #view, hui-view-container {
     padding-top: env(safe-area-inset-top) !important;
+    margin-top: 0 !important;
     min-height: 100vh !important;
   }
+`;
+
+// Injected into home-assistant-main's shadow root (the sidebar lives here).
+const SIDEBAR_CSS = `
+  :host, ha-drawer {
+    --mdc-drawer-width: 0px !important;
+    --app-drawer-width: 0px !important;
+  }
+  ha-sidebar { display: none !important; }
+  partial-panel-resolver { --mdc-top-app-bar-width: 100% !important; }
 `;
 
 // ---------- storage helpers ----------
@@ -35,6 +52,13 @@ function lsSet(key, value) {
     /* storage unavailable: ignore */
   }
 }
+function lsRemove(key) {
+  try {
+    localStorage.removeItem(key);
+  } catch (e) {
+    /* ignore */
+  }
+}
 
 const isEnabled = () => lsGet(KEY_ENABLED, false) === true;
 const getOptions = () =>
@@ -45,7 +69,7 @@ const haRoot = () => document.querySelector("home-assistant");
 
 // Search through nested shadow roots for the first element matching selector.
 function deepFind(root, selector, depth = 0) {
-  if (!root || depth > 12) return null;
+  if (!root || depth > 15) return null;
   const direct = root.querySelector ? root.querySelector(selector) : null;
   if (direct) return direct;
   const all = root.querySelectorAll ? root.querySelectorAll("*") : [];
@@ -58,68 +82,91 @@ function deepFind(root, selector, depth = 0) {
   return null;
 }
 
-function setSidebarDock(dock) {
+function findMain() {
   const ha = haRoot();
-  if (!ha) return;
-  ha.dispatchEvent(
-    new CustomEvent("hass-dock-sidebar", {
-      detail: { dock },
-      bubbles: true,
-      composed: true,
-    })
-  );
+  return ha && ha.shadowRoot ? deepFind(ha.shadowRoot, "home-assistant-main") : null;
+}
+function findHuiRoot() {
+  const ha = haRoot();
+  return ha && ha.shadowRoot ? deepFind(ha.shadowRoot, "hui-root") : null;
 }
 
-function applyHeader(hide) {
-  const ha = haRoot();
-  if (!ha || !ha.shadowRoot) return;
-  const huiRoot = deepFind(ha.shadowRoot, "hui-root");
-  if (!huiRoot || !huiRoot.shadowRoot) return;
-  const existing = huiRoot.shadowRoot.getElementById(STYLE_ID);
-  if (hide && !existing) {
+function setStyle(host, css, on) {
+  if (!host || !host.shadowRoot) return false;
+  const existing = host.shadowRoot.getElementById(STYLE_ID);
+  if (on && !existing) {
     const style = document.createElement("style");
     style.id = STYLE_ID;
-    style.textContent = HEADER_CSS;
-    huiRoot.shadowRoot.appendChild(style);
-  } else if (!hide && existing) {
+    style.textContent = css;
+    host.shadowRoot.appendChild(style);
+  } else if (!on && existing) {
     existing.remove();
   }
+  return true;
 }
 
-// Re-apply on every tick: the header element is rebuilt on navigation/reload.
+// Re-applied on a timer because HA rebuilds these elements on navigation/reload.
 function applyState() {
   const on = isEnabled();
   const opts = getOptions();
-  applyHeader(on && opts.hide_header);
+  setStyle(findHuiRoot(), HEADER_CSS, on && opts.hide_header);
+  setStyle(findMain(), SIDEBAR_CSS, on && opts.hide_sidebar);
 }
 
-// ---------- turning kiosk on/off ----------
+// One-off repair for v1.0.0, which switched HA's "Always hide the sidebar" on.
+function repairOldSidebarSetting() {
+  const prev = lsGet(KEY_PREV_DOCK, null);
+  if (prev === null) return;
+  const ha = haRoot();
+  if (!ha || !ha.hass) return; // try again on the next tick
+  const dock = prev === "always_hidden" ? "docked" : prev || "docked";
+  ha.dispatchEvent(
+    new CustomEvent("hass-dock-sidebar", { detail: { dock }, bubbles: true, composed: true })
+  );
+  lsRemove(KEY_PREV_DOCK);
+}
+
 function setKiosk(on, opts) {
-  if (on) {
-    lsSet(KEY_OPTIONS, opts);
-    if (opts.hide_sidebar) {
-      // remember the user's own sidebar setting so we can restore it
-      lsSet(KEY_PREV_DOCK, lsGet("dockedSidebar", "docked"));
-      setSidebarDock("always_hidden");
-    }
-  } else {
-    const prevOpts = getOptions();
-    if (prevOpts.hide_sidebar) {
-      const prev = lsGet(KEY_PREV_DOCK, "docked");
-      setSidebarDock(prev === "always_hidden" ? "docked" : prev);
-    }
-  }
+  if (on) lsSet(KEY_OPTIONS, opts);
   lsSet(KEY_ENABLED, on);
   applyState();
   window.dispatchEvent(new CustomEvent("kiosk-toggle-changed"));
 }
 
-// Global watcher: runs on every page load because the resource is loaded globally.
+// Global watcher: runs on every page because the resource is loaded globally.
 if (!window.__kioskToggleWatcher) {
-  window.__kioskToggleWatcher = setInterval(applyState, 750);
+  window.__kioskToggleWatcher = setInterval(() => {
+    repairOldSidebarSetting();
+    applyState();
+  }, 500);
   window.addEventListener("location-changed", () => setTimeout(applyState, 50));
   applyState();
 }
+
+// Console helpers: kioskToggle.off(), kioskToggle.on(), kioskToggle.debug()
+window.kioskToggle = {
+  on: () => setKiosk(true, getOptions()),
+  off: () => setKiosk(false, getOptions()),
+  debug: () => {
+    const hui = findHuiRoot();
+    const main = findMain();
+    const info = {
+      version: VERSION,
+      enabled: isEnabled(),
+      options: getOptions(),
+      foundHomeAssistantMain: !!main,
+      foundHuiRoot: !!hui,
+      huiRootHeaderClasses: hui && hui.shadowRoot
+        ? Array.from(hui.shadowRoot.children).map((c) => `${c.tagName.toLowerCase()}.${c.className}`)
+        : null,
+      mainChildren: main && main.shadowRoot
+        ? Array.from(main.shadowRoot.children).map((c) => c.tagName.toLowerCase())
+        : null,
+    };
+    console.log("kiosk-toggle debug", info);
+    return info;
+  },
+};
 
 // ---------- the card ----------
 class KioskToggleCard extends HTMLElement {
