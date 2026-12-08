@@ -7,7 +7,7 @@
  * Home Assistant's own "Always hide the sidebar" setting.
  */
 
-const VERSION = "1.0.1";
+const VERSION = "1.0.2";
 const KEY_ENABLED = "kiosk-toggle:enabled";
 const KEY_OPTIONS = "kiosk-toggle:options";
 const KEY_PREV_DOCK = "kiosk-toggle:prevDock"; // left over from v1.0.0
@@ -31,9 +31,16 @@ const SIDEBAR_CSS = `
   :host, ha-drawer {
     --mdc-drawer-width: 0px !important;
     --app-drawer-width: 0px !important;
+    --ha-sidebar-width: 0px !important;
   }
   ha-sidebar { display: none !important; }
   partial-panel-resolver { --mdc-top-app-bar-width: 100% !important; }
+`;
+
+// Injected into ha-drawer's shadow root (HA 2026+ sidebar shell).
+const DRAWER_CSS = `
+  .sidebar-shell { display: none !important; }
+  .app-content { padding-inline-start: 0px !important; }
 `;
 
 // ---------- storage helpers ----------
@@ -110,7 +117,10 @@ function applyState() {
   const on = isEnabled();
   const opts = getOptions();
   setStyle(findHuiRoot(), HEADER_CSS, on && opts.hide_header);
-  setStyle(findMain(), SIDEBAR_CSS, on && opts.hide_sidebar);
+  const main = findMain();
+  setStyle(main, SIDEBAR_CSS, on && opts.hide_sidebar);
+  const drawer = main && main.shadowRoot ? main.shadowRoot.querySelector("ha-drawer") : null;
+  setStyle(drawer, DRAWER_CSS, on && opts.hide_sidebar);
 }
 
 // One-off repair for v1.0.0, which switched HA's "Always hide the sidebar" on.
