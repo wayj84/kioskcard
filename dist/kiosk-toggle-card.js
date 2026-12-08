@@ -7,7 +7,7 @@
  * Home Assistant's own "Always hide the sidebar" setting.
  */
 
-const VERSION = "1.0.3";
+const VERSION = "1.1.0";
 const KEY_ENABLED = "kiosk-toggle:enabled";
 const KEY_OPTIONS = "kiosk-toggle:options";
 const KEY_PREV_DOCK = "kiosk-toggle:prevDock"; // left over from v1.0.0
@@ -164,13 +164,75 @@ function setKiosk(on, opts) {
   window.dispatchEvent(new CustomEvent("kiosk-toggle-changed"));
 }
 
+// ---------- floating corner button (every dashboard view) ----------
+const KEY_FLOATING = "kiosk-toggle:floating";
+let floatingEnabled = lsGet(KEY_FLOATING, true) !== false;
+let floatBtn = null;
+
+function buildFloatingButton() {
+  const host = document.createElement("div");
+  host.id = "kiosk-toggle-float";
+  const root = host.attachShadow({ mode: "open" });
+  root.innerHTML = `
+    <style>
+      :host {
+        position: fixed; right: 12px;
+        bottom: calc(12px + env(safe-area-inset-bottom));
+        z-index: 7; display: block;
+      }
+      button {
+        width: 36px; height: 36px; border-radius: 50%;
+        border: none; padding: 0; margin: 0; cursor: pointer;
+        display: flex; align-items: center; justify-content: center;
+        background: var(--card-background-color, #fff);
+        color: var(--primary-text-color, #222);
+        box-shadow: 0 2px 8px rgba(0,0,0,.3);
+        opacity: 0; transition: opacity .2s ease;
+        -webkit-tap-highlight-color: transparent;
+      }
+      button:hover, button:focus-visible { opacity: 0.9; }
+      /* touch screens have no hover: keep it faintly visible */
+      @media (hover: none) { button { opacity: 0.18; } }
+      ha-icon { --mdc-icon-size: 20px; pointer-events: none; }
+    </style>
+    <button type="button" aria-label="Toggle kiosk mode" title="Toggle kiosk mode">
+      <ha-icon></ha-icon>
+    </button>`;
+  root.querySelector("button").addEventListener("click", (e) => {
+    e.stopPropagation();
+    setKiosk(!isEnabled(), getOptions());
+  });
+  document.body.appendChild(host);
+  return host;
+}
+
+function updateFloating() {
+  const onDashboard = !!findHuiRoot();
+  if (!floatingEnabled || !onDashboard) {
+    if (floatBtn) floatBtn.style.display = "none";
+    return;
+  }
+  if (!floatBtn || !floatBtn.isConnected) floatBtn = buildFloatingButton();
+  floatBtn.style.display = "";
+  const icon = floatBtn.shadowRoot.querySelector("ha-icon");
+  const want = isEnabled() ? "mdi:fullscreen-exit" : "mdi:fullscreen";
+  if (icon.getAttribute("icon") !== want) icon.setAttribute("icon", want);
+}
+
 // Global watcher: runs on every page because the resource is loaded globally.
 if (!window.__kioskToggleWatcher) {
   window.__kioskToggleWatcher = setInterval(() => {
     repairOldSidebarSetting();
     applyState();
+    updateFloating();
   }, 500);
-  window.addEventListener("location-changed", () => setTimeout(applyState, 50));
+  window.addEventListener("location-changed", () =>
+    setTimeout(() => {
+      applyState();
+      updateFloating();
+    }, 50)
+  );
+  window.addEventListener("kiosk-toggle-changed", updateFloating);
   applyState();
 }
 
@@ -178,6 +240,12 @@ if (!window.__kioskToggleWatcher) {
 window.kioskToggle = {
   on: () => setKiosk(true, getOptions()),
   off: () => setKiosk(false, getOptions()),
+  // kioskToggle.floating(false) hides the corner button on this device
+  floating: (on = true) => {
+    floatingEnabled = !!on;
+    persist(KEY_FLOATING, floatingEnabled);
+    updateFloating();
+  },
   debug: () => {
     const hui = findHuiRoot();
     const main = findMain();
