@@ -7,7 +7,7 @@
  * Home Assistant's own "Always hide the sidebar" setting.
  */
 
-const VERSION = "1.0.2";
+const VERSION = "1.0.3";
 const KEY_ENABLED = "kiosk-toggle:enabled";
 const KEY_OPTIONS = "kiosk-toggle:options";
 const KEY_PREV_DOCK = "kiosk-toggle:prevDock"; // left over from v1.0.0
@@ -67,9 +67,26 @@ function lsRemove(key) {
   }
 }
 
-const isEnabled = () => lsGet(KEY_ENABLED, false) === true;
-const getOptions = () =>
-  Object.assign({ hide_header: true, hide_sidebar: true }, lsGet(KEY_OPTIONS, {}));
+// In-memory state is the source of truth; localStorage only remembers it across
+// reloads. If storage is full (other cards can fill it), the toggle still works.
+const state = {
+  enabled: lsGet(KEY_ENABLED, false) === true,
+  options: Object.assign({ hide_header: true, hide_sidebar: true }, lsGet(KEY_OPTIONS, {})),
+};
+const isEnabled = () => state.enabled;
+const getOptions = () => state.options;
+
+function persist(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (e) {
+    console.warn(
+      "kiosk-toggle-card: could not save setting (browser storage is probably full). " +
+        "Kiosk mode still works, but won't be remembered after a reload.",
+      e
+    );
+  }
+}
 
 // ---------- DOM helpers ----------
 const haRoot = () => document.querySelector("home-assistant");
@@ -137,8 +154,12 @@ function repairOldSidebarSetting() {
 }
 
 function setKiosk(on, opts) {
-  if (on) lsSet(KEY_OPTIONS, opts);
-  lsSet(KEY_ENABLED, on);
+  if (on) {
+    state.options = Object.assign({ hide_header: true, hide_sidebar: true }, opts);
+    persist(KEY_OPTIONS, state.options);
+  }
+  state.enabled = on;
+  persist(KEY_ENABLED, on);
   applyState();
   window.dispatchEvent(new CustomEvent("kiosk-toggle-changed"));
 }
